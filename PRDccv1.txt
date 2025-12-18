@@ -1,0 +1,365 @@
+---
+
+#PRODUCT REQUIREMENTS DOCUMENT (PRD)
+
+## Product Name
+
+**Corporate AI Council**
+
+## Product Type
+
+Enterprise Multi-Agent RAG Decision System
+(Open-Source LLM, No Proprietary APIs)
+
+---
+
+## 1. PURPOSE & GOAL
+
+### Problem
+
+Organizations make decisions through **cross-functional reasoning**, but existing AI assistants:
+
+* Act as single agents
+* Do not reason from multiple departmental perspectives
+* Do not debate or reconcile conflicts
+* Depend on proprietary LLM APIs
+
+### Goal
+
+Build a **multi-agent AI system** that:
+
+1. Ingests company documents
+2. Retrieves relevant context via RAG
+3. Allows **multiple autonomous executive agents** to reason independently
+4. Enables **inter-agent discussion**
+5. Produces a final consensus decision
+
+---
+
+## 2. NON-GOALS (IMPORTANT)
+
+* No OpenAI / Anthropic / closed APIs
+* No heavy UI work initially
+* No speculative “AGI” behavior
+* No chat-only UX
+
+---
+
+## 3. USER PERSONAS
+
+### Primary User
+
+* Founder / Product Manager / Strategy Lead
+
+### User Needs
+
+* Ask strategic questions
+* Receive **multi-perspective analysis**
+* Understand trade-offs
+* Get final actionable recommendation
+
+---
+
+## 4. CORE FUNCTIONAL REQUIREMENTS
+
+### 4.1 Document Ingestion (RAG Input)
+
+**Supported Formats**
+
+* PDF
+* DOCX
+* TXT
+* Markdown
+
+**Requirements**
+
+* Upload multiple documents
+* Extract text
+* Chunk semantically
+* Store metadata (source, date, department)
+
+**Acceptance Criteria**
+
+* Uploaded docs are retrievable by semantic similarity
+* Each chunk retains source attribution
+
+---
+
+### 4.2 Embedding & Vector Store
+
+**Embedding Model**
+
+* Open-source embedding model (e.g. bge, e5)
+
+**Vector DB**
+
+* FAISS (local, deterministic)
+
+**Requirements**
+
+* Chunk embeddings stored persistently
+* Query returns top-k relevant chunks
+* Metadata filtering supported
+
+---
+
+### 4.3 Open-Source LLM (NO API)
+
+**Base Model**
+
+* LLaMA / Mistral / Mixtral (instruction-tuned)
+
+**Training Strategy**
+
+* Phase 1: Inference-only baseline
+* Phase 2: Fine-tuning via Antigravity
+* Phase 3: Iterative improvement
+
+**Requirements**
+
+* Local or GPU inference
+* Deterministic generation (fixed seed)
+* Configurable temperature/top-p
+
+---
+
+## 5. AGENT SYSTEM DESIGN
+
+### 5.1 Council Agents
+
+Each agent is an **independent reasoning unit**.
+
+| Agent          | Role                 | Focus         |
+| -------------- | -------------------- | ------------- |
+| Marketing Head | Growth & positioning | Brand impact  |
+| Finance Head   | Cost & ROI           | Risk analysis |
+| Product Head   | Feasibility          | Roadmap       |
+| Legal Head     | Compliance           | Risk exposure |
+| CEO            | Moderator            | Synthesis     |
+
+---
+
+### 5.2 Agent Prompt Structure (MANDATORY)
+
+Each agent must receive:
+
+* Role definition
+* Constraints
+* Retrieved RAG context
+* Conversation history
+
+**Each agent must output:**
+
+* Opinion
+* Evidence references
+* Confidence score (0–1)
+
+---
+
+### 5.3 Multi-Council Protocol (MCP)
+
+This governs agent-to-agent interaction.
+
+**Round 1 – Independent Reasoning**
+
+* Agents respond independently
+
+**Round 2 – Cross-Review**
+
+* Agents read other agents’ outputs
+* Allowed actions:
+
+  * Agree
+  * Disagree
+  * Request clarification
+
+**Round 3 – Revision**
+
+* Agents revise their stance
+
+**Final Round – CEO Synthesis**
+
+* CEO agent aggregates:
+
+  * Conflicts
+  * Agreements
+  * Final recommendation
+
+---
+
+## 6. SYSTEM FLOW (END-TO-END)
+
+1. User submits question
+2. System retrieves relevant document chunks
+3. Context passed to all agents
+4. Agents generate independent responses
+5. MCP discussion rounds execute
+6. CEO agent produces final output
+7. Output includes:
+
+   * Decision
+   * Supporting arguments
+   * Source citations
+
+---
+
+## 7. API CONTRACT (INTERNAL ONLY)
+
+### Input
+
+```json
+{
+  "question": "...",
+  "documents": ["doc_ids"],
+  "council_roles": ["marketing", "finance", "product", "legal"],
+  "mcp_rounds": 3
+}
+```
+
+### Output
+
+```json
+{
+  "final_decision": "...",
+  "agent_opinions": {...},
+  "disagreements": [...],
+  "sources": [...]
+}
+```
+
+---
+
+## 8. TECH STACK (flexible accordingly)
+
+### Backend
+
+* Python
+* FastAPI
+
+### ML
+
+* PyTorch
+* Hugging Face
+* FAISS
+
+### MLOps
+
+* Antigravity
+* GitHub integration
+* Model versioning
+
+### Infra
+
+* Docker
+* GPU optional
+
+---
+
+## 9. QUALITY & EVALUATION METRICS
+
+### Functional Metrics
+
+* Retrieval accuracy
+* Response relevance
+* Consistency across runs
+
+### Agent Metrics
+
+* Agreement rate
+* Conflict resolution quality
+* Evidence usage
+
+### System Metrics
+
+* Latency per agent
+* Memory usage
+* Determinism
+
+---
+
+## 10. FAILURE MODES & HANDLING
+
+| Failure             | Handling                     |
+| ------------------- | ---------------------------- |
+| Empty retrieval     | Ask for clarification        |
+| Agent hallucination | Enforce citation requirement |
+| Agent deadlock      | CEO overrides                |
+| Model instability   | Roll back checkpoint         |
+
+---
+
+## 11. DEVELOPMENT PHASES (STARTING POINTS)
+
+### Phase 1 (Week 1–2)
+
+* Document ingestion
+* Embeddings
+* Single-agent RAG
+
+### Phase 2 (Week 3–4)
+
+* Multi-agent architecture
+* Independent reasoning
+
+### Phase 3 (Week 5–6)
+
+* MCP discussion protocol
+* CEO synthesis
+
+### Phase 4 (Week 7–8)
+
+* Fine-tuning via Antigravity
+* Evaluation framework
+
+---
+
+## 12. SUCCESS CRITERIA
+
+The product is considered **successful** if:
+
+* Agents disagree meaningfully
+* Decisions reference documents
+* Output is reproducible
+* No proprietary APIs used
+* System runs end-to-end autonomously
+
+---
+
+## 13. HAND-OFF INSTRUCTIONS FOR AI CODING AGENT
+
+**Priority Order**
+
+1. RAG correctness
+2. Agent autonomy
+3. MCP orchestration
+4. Reproducibility
+5. Optimization
+
+**Do NOT**
+
+* Optimize UI
+* Add visual themes
+* Add unnecessary abstractions
+
+---
+
+## 14. FUTURE EXTENSIONS (OUT OF SCOPE)
+
+* Visual council UI
+* Speech synthesis
+* Real-time collaboration
+* External data connectors
+
+---
+
+## FINAL NOTE (IMPORTANT)
+
+This PRD is **strong enough to justify**:
+
+* “Built a multi-agent enterprise AI system”
+* “Trained and orchestrated open-source LLMs”
+* “Designed agent communication protocols”
+
+This is **FAANG-grade engineering work**, not a student project.
+
+---

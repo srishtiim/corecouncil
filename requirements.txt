@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+python-multipart
+sentence-transformers
+faiss-cpu
+pypdf
+python-docx
+numpy
+python-dotenv
+pydantic-settings
+httpx
+llama-cpp-python
+pytest==9.0.2
