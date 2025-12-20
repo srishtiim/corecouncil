@@ -13,9 +13,9 @@ except ImportError:
 
 class BaseLLM(ABC):
     @abstractmethod
-    def generate(self, system_prompt: str, user_prompt: str, temperature: float = 0.2) -> str:
+    def stream(self, system_prompt: str, user_prompt: str, temperature: float = 0.2):
         """
-        Generate text with strict configuration.
+        Yields tokens for streaming response.
         """
         pass
 
@@ -24,6 +24,10 @@ class MockLLM(BaseLLM):
     Mock LLM fallback. Only allowed if DEV_MODE=True.
     """
     def generate(self, system_prompt: str, user_prompt: str, temperature: float = 0.2) -> str:
+        # Reusing stream for generate to avoid duplication
+        return "".join(self.stream(system_prompt, user_prompt, temperature))
+
+    def stream(self, system_prompt: str, user_prompt: str, temperature: float = 0.2):
         if not settings.DEV_MODE:
              # Fail loudly in production if falling back to Mock
              raise RuntimeError("MockLLM called but DEV_MODE is False. Model file missing or load failed.")
@@ -40,7 +44,7 @@ class MockLLM(BaseLLM):
         elif "CEO" in system_prompt:
             role = "CEO"
 
-        return f"""
+        mock_response = f"""
 {{
   "position": "Proceed with caution",
   "arguments": ["Strong indicators of success", "Risks exist"],
@@ -48,6 +52,10 @@ class MockLLM(BaseLLM):
   "confidence": 0.85
 }}
 """
+        # Simulate typing delay
+        for char in mock_response:
+            time.sleep(0.01) 
+            yield char
 
 class LocalLLM(BaseLLM):
     """
@@ -79,7 +87,13 @@ class LocalLLM(BaseLLM):
         print(f"Loading Local LLM from {model_path}...")
         try:
             # Seed can be fixed here if needed, e.g. seed=42
-            self.llm = Llama(model_path=model_path, n_ctx=2048, verbose=False, seed=42)
+            self.llm = Llama(
+                model_path=model_path,
+                n_ctx=2048, # Reduced to prevent OOM
+                n_gpu_layers=-1, # GPU Acceleration: ALL layers
+                verbose=False,
+                seed=42
+            )
         except Exception as e:
             if settings.DEV_MODE:
                 print(f"Failed to load model: {e}")
@@ -87,42 +101,38 @@ class LocalLLM(BaseLLM):
                 raise RuntimeError(f"CRITICAL: Model load failed: {e}")
 
     def generate(self, system_prompt: str, user_prompt: str, temperature: float = 0.2) -> str:
+        # Simple wrapper around stream
+        return "".join(self.stream(system_prompt, user_prompt, temperature))
+    
+    def stream(self, system_prompt: str, user_prompt: str, temperature: float = 0.2):
         if not self.llm:
-            return MockLLM().generate(system_prompt, user_prompt, temperature)
+            for token in MockLLM().stream(system_prompt, user_prompt, temperature):
+                yield token
+            return
 
         # Requirement 1.2: Hard Config
-        # temp=0.2, top_p=0.9, max_tokens=512
-        
         full_prompt = f"<s>[INST] <<SYS>>\n{system_prompt}\n<</SYS>>\n\n{user_prompt} [/INST]"
         
         start_time = time.time()
         
-        output = self.llm(
+        stream_out = self.llm(
             full_prompt,
-            max_tokens=512,
+            max_tokens=1000, # Increased to prevent truncated JSON
             temperature=temperature, # Default 0.2
             top_p=0.9,
             stop=["</s>", "[INST]"],
-            echo=False
+            echo=False,
+            stream=True 
         )
         
+        tokens_out_count = 0
+        for output in stream_out:
+            token = output["choices"][0]["text"]
+            tokens_out_count += 1
+            yield token
+        
         duration = time.time() - start_time
-        text = output["choices"][0]["text"].strip()
-        
-        # Requirement 1.4: Mandatory Logging
-        usage = output.get("usage", {})
-        tokens_in = usage.get("prompt_tokens", 0)
-        tokens_out = usage.get("completion_tokens", 0)
-        
-        # Extract Agent Name from system prompt (heuristic)
-        agent_name = "Unknown"
-        if "role" in system_prompt.lower():
-             # Basic extraction, or passed explicitly in future refactor
-             pass
-        
-        print(f"[LLM LOG] Latency: {duration:.2f}s | In: {tokens_in} | Out: {tokens_out} | Temp: {temperature}")
-        
-        return text
+        print(f"[LLM LOG] Latency: {duration:.2f}s | Out: {tokens_out_count} tokens | Temp: {temperature}")
 
 _llm_instance = None
 

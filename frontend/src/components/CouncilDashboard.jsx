@@ -13,47 +13,71 @@ const AGENT_COLORS = {
 export function CouncilDashboard() {
     const [query, setQuery] = useState("");
     const [loading, setLoading] = useState(false);
+    const [statusMessage, setStatusMessage] = useState("Convening Council...");
     const [councilState, setCouncilState] = useState(null);
 
-    const pollStatus = async (sessionId) => {
-        const interval = setInterval(async () => {
-            try {
-                const res = await api.getCouncilStatus(sessionId);
-                const status = res.data.status;
-
-                if (status === 'completed') {
-                    clearInterval(interval);
-                    setCouncilState(res.data.result);
-                    setLoading(false);
-                } else if (status === 'error') {
-                    clearInterval(interval);
-                    setLoading(false);
-                    alert(`Council Session Failed: ${res.data.error}`);
-                }
-                // If 'queued' or 'running', continue polling
-            } catch (err) {
-                console.error("Polling Error", err);
-                clearInterval(interval);
-                setLoading(false);
-                alert("Failed to check session status.");
-            }
-        }, 3000); // Check every 3 seconds
-    };
+    const [streamingContent, setStreamingContent] = useState({});
 
     const handleRunCouncil = async () => {
         if (!query.trim()) return;
 
         setLoading(true);
-        setCouncilState(null);
-        try {
-            const response = await api.runCouncil(query);
-            const sessionId = response.data.session_id;
-            pollStatus(sessionId);
-        } catch (err) {
-            console.error(err);
+        setCouncilState({ round_1_opinions: {}, context_used: [], final_decision: null });
+        setStreamingContent({});
+        setStatusMessage("Initializing Council...");
+
+        const eventSource = api.streamCouncil(query);
+
+        eventSource.onmessage = (event) => {
+            // Default handler if needed, but we use named events
+        };
+
+        eventSource.addEventListener("status", (e) => {
+            setStatusMessage(e.data);
+        });
+
+        eventSource.addEventListener("token", (e) => {
+            const data = JSON.parse(e.data);
+            setStreamingContent(prev => ({
+                ...prev,
+                [data.role]: (prev[data.role] || "") + data.token
+            }));
+        });
+
+        eventSource.addEventListener("agent_complete", (e) => {
+            const { role, data } = JSON.parse(e.data);
+            setCouncilState(prev => ({
+                ...prev,
+                round_1_opinions: {
+                    ...prev.round_1_opinions,
+                    [role]: data
+                }
+            }));
+            // Clear streaming content for this role as it's now official
+            setStreamingContent(prev => {
+                const next = { ...prev };
+                delete next[role];
+                return next;
+            });
+        });
+
+        eventSource.addEventListener("result", (e) => {
+            const finalResult = JSON.parse(e.data);
+            setCouncilState(finalResult);
+            eventSource.close();
             setLoading(false);
-            alert("Failed to start council session.");
-        }
+            setStatusMessage("Session Completed");
+        });
+
+        eventSource.onerror = (err) => {
+            console.error("EventSource failed:", err);
+            eventSource.close();
+            setLoading(false);
+            // Only alert if we didn't finish gracefully
+            if (statusMessage !== "Session Completed") {
+                alert("Connection lost. Please try again.");
+            }
+        };
     };
 
     return (
@@ -99,58 +123,156 @@ export function CouncilDashboard() {
 
                     {/* Round 1: Opinions */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {/* Render Finalized Opinions */}
                         {Object.entries(councilState.round_1_opinions).map(([role, opinion]) => (
-                            <div key={role} className={`p-5 rounded-xl border shadow-sm ${AGENT_COLORS[role] || "bg-gray-50"}`}>
+                            <AgentOpinion key={role} role={role} opinion={opinion} />
+                        ))}
+
+                        {/* Render Streaming Content */}
+                        {Object.entries(streamingContent).map(([role, text]) => (
+                            <div key={role} className={`p-5 rounded-xl border shadow-sm ${AGENT_COLORS[role] || "bg-gray-50"} animate-pulse`}>
                                 <div className="flex items-center gap-2 mb-3">
-                                    <div className="p-2 bg-white/20 rounded-full">
-                                        <User className="w-4 h-4" />
-                                    </div>
                                     <h3 className="font-bold">{role}</h3>
+                                    <span className="text-xs px-2 py-1 bg-white/50 rounded-full">Thinking...</span>
                                 </div>
-                                <div className="text-sm whitespace-pre-wrap leading-relaxed opacity-90">
-                                    {opinion}
-                                </div>
+                                <div className="text-sm whitespace-pre-wrap font-mono opacity-80">{text}</div>
                             </div>
                         ))}
                     </div>
 
                     {/* CEO Decision */}
-                    <div className="bg-slate-900 text-white p-8 rounded-2xl shadow-xl border border-slate-700 relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl -mr-32 -mt-32"></div>
-
-                        <div className="relative z-10">
-                            <div className="flex items-center gap-3 mb-6">
-                                <div className="p-3 bg-indigo-500 rounded-lg">
-                                    <Briefcase className="w-6 h-6 text-white" />
-                                </div>
-                                <div>
-                                    <h3 className="text-2xl font-bold bg-gradient-to-r from-indigo-200 to-white bg-clip-text text-transparent">
-                                        Final Decision
-                                    </h3>
-                                    <p className="text-slate-400 text-sm">Synthesized by CEO Agent</p>
-                                </div>
-                            </div>
-
-                            <div className="prose prose-invert max-w-none text-slate-300 leading-relaxed font-light text-lg whitespace-pre-wrap">
-                                {councilState.final_decision}
-                            </div>
-                        </div>
-                    </div>
+                    <CEODecision decision={councilState.final_decision} />
 
                     {/* Context Used */}
-                    <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
-                        <h4 className="text-sm font-medium text-gray-500 mb-2 uppercase tracking-wider">Context Source</h4>
-                        <div className="flex flex-wrap gap-2">
-                            {councilState.context_used.map((ctx, i) => (
-                                <div key={i} className="text-xs text-gray-400 bg-white px-2 py-1 rounded border border-gray-100 max-w-md truncate">
-                                    {ctx}
-                                </div>
-                            ))}
+                    {Array.isArray(councilState.context_used) && (
+                        <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                            <h4 className="text-sm font-medium text-gray-500 mb-2 uppercase tracking-wider">Context Source</h4>
+                            <div className="flex flex-wrap gap-2">
+                                {councilState.context_used.map((ctx, i) => (
+                                    <div key={i} className="text-xs text-gray-400 bg-white px-2 py-1 rounded border border-gray-100 max-w-md truncate">
+                                        {typeof ctx === 'string' ? ctx : JSON.stringify(ctx)}
+                                    </div>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                 </div>
             )}
+        </div>
+    );
+}
+
+// Sub-components for Safety
+
+function AgentOpinion({ role, opinion }) {
+    if (!opinion) return null;
+
+    // Safety: Handle if opinion is just a string (fallback)
+    if (typeof opinion === 'string') {
+        return (
+            <div className={`p-5 rounded-xl border shadow-sm ${AGENT_COLORS[role] || "bg-gray-50"}`}>
+                <div className="flex items-center gap-2 mb-3">
+                    <h3 className="font-bold">{role}</h3>
+                </div>
+                <div className="text-sm whitespace-pre-wrap">{opinion}</div>
+            </div>
+        );
+    }
+
+    const args = Array.isArray(opinion.arguments) ? opinion.arguments : (opinion.arguments ? [opinion.arguments] : []);
+    const evidence = Array.isArray(opinion.evidence) ? opinion.evidence : (opinion.evidence ? [opinion.evidence] : []);
+
+    return (
+        <div className={`p-5 rounded-xl border shadow-sm ${AGENT_COLORS[role] || "bg-gray-50"}`}>
+            <div className="flex items-center gap-2 mb-3">
+                <div className="p-2 bg-white/20 rounded-full">
+                    <User className="w-4 h-4" />
+                </div>
+                <h3 className="font-bold">{role}</h3>
+            </div>
+            <div className="space-y-3">
+                <div className="flex justify-between items-start">
+                    <div className="text-sm font-semibold opacity-90">{opinion.position || "No position stated"}</div>
+                    {opinion.confidence && (
+                        <span className="text-xs px-2 py-1 bg-white/50 rounded-full font-mono">
+                            {(Number(opinion.confidence) * 100).toFixed(0)}% Conf
+                        </span>
+                    )}
+                </div>
+
+                {args.length > 0 && (
+                    <ul className="text-sm space-y-1 list-disc list-inside opacity-80">
+                        {args.map((arg, idx) => (
+                            <li key={idx}>{typeof arg === 'string' ? arg : JSON.stringify(arg)}</li>
+                        ))}
+                    </ul>
+                )}
+
+                {evidence.length > 0 && (
+                    <div className="text-xs italic border-l-2 border-current pl-2 opacity-70">
+                        "{typeof evidence[0] === 'string' ? evidence[0] : JSON.stringify(evidence[0])}"
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function CEODecision({ decision }) {
+    if (!decision) return null;
+
+    const isObj = typeof decision === 'object';
+    const finalDecisionText = isObj ? decision.final_decision : decision;
+
+    // Safety checks for arrays
+    const tradeoffs = isObj && Array.isArray(decision.tradeoffs) ? decision.tradeoffs : [];
+    const conflicts = isObj && Array.isArray(decision.conflicts) ? decision.conflicts : [];
+
+    return (
+        <div className="bg-slate-900 text-white p-8 rounded-2xl shadow-xl border border-slate-700 relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl -mr-32 -mt-32"></div>
+
+            <div className="relative z-10">
+                <div className="flex items-center gap-3 mb-6">
+                    <div className="p-3 bg-indigo-500 rounded-lg">
+                        <Briefcase className="w-6 h-6 text-white" />
+                    </div>
+                    <div>
+                        <h3 className="text-2xl font-bold bg-gradient-to-r from-indigo-200 to-white bg-clip-text text-transparent">
+                            Final Decision
+                        </h3>
+                        <p className="text-slate-400 text-sm">Synthesized by CEO Agent</p>
+                    </div>
+                </div>
+
+                <div className="space-y-6">
+                    <div className="prose prose-invert max-w-none text-slate-300 leading-relaxed font-light text-lg whitespace-pre-wrap">
+                        {typeof finalDecisionText === 'string' ? finalDecisionText : JSON.stringify(finalDecisionText)}
+                    </div>
+
+                    {isObj && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-white/10 text-sm">
+                            {tradeoffs.length > 0 && (
+                                <div>
+                                    <h4 className="font-semibold text-indigo-200 mb-2">Key Tradeoffs</h4>
+                                    <ul className="list-disc list-inside space-y-1 text-slate-400">
+                                        {tradeoffs.map((t, i) => <li key={i}>{typeof t === 'string' ? t : JSON.stringify(t)}</li>)}
+                                    </ul>
+                                </div>
+                            )}
+                            {conflicts.length > 0 && (
+                                <div>
+                                    <h4 className="font-semibold text-red-200 mb-2">Resolved Conflicts</h4>
+                                    <ul className="list-disc list-inside space-y-1 text-slate-400">
+                                        {conflicts.map((c, i) => <li key={i}>{typeof c === 'string' ? c : JSON.stringify(c)}</li>)}
+                                    </ul>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            </div>
         </div>
     );
 }

@@ -14,12 +14,18 @@ class DocumentIngestionService:
         filename = file.filename
         
         # Determine file type and extract text
+        import io
+        
+        # Read content into memory to ensure seekable stream (fixes SpooledTemporaryFile issue)
+        file_bytes = await file.read()
+        file_stream = io.BytesIO(file_bytes)
+        
         if filename.endswith(".pdf"):
-            content = self._extract_text_from_pdf(file.file)
+            content = self._extract_text_from_pdf(file_stream)
         elif filename.endswith(".docx"):
-            content = self._extract_text_from_docx(file.file)
+            content = self._extract_text_from_docx(file_stream)
         elif filename.endswith(".txt") or filename.endswith(".md"):
-            content = (await file.read()).decode("utf-8")
+            content = file_bytes.decode("utf-8")
         else:
             raise ValueError(f"Unsupported file type: {filename}")
 

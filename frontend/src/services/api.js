@@ -27,5 +27,9 @@ export const api = {
 
     testAgent: async (role, query) => {
         return axios.post(`${API_URL}/agent/test`, null, { params: { role, query } });
+    },
+
+    streamCouncil: (query) => {
+        return new EventSource(`${API_URL}/council/stream?query=${encodeURIComponent(query)}`);
     }
 };

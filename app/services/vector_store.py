@@ -87,3 +87,11 @@ class VectorStoreService:
             self.index = faiss.read_index(self.index_path)
             with open(self.metadata_path, 'rb') as f:
                 self.documents = pickle.load(f)
+
+    def clear(self):
+        """
+        Clears the vector store and metadata.
+        """
+        self.index = faiss.IndexFlatL2(self.dimension)
+        self.documents = []
+        self._save()

@@ -9,5 +9,7 @@ numpy
 python-dotenv
 pydantic-settings
 httpx
-llama-cpp-python
+# llama-cpp-python
 pytest==9.0.2
+sse-starlette
+

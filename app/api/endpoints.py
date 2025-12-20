@@ -19,6 +19,10 @@ async def ingest_documents(files: List[UploadFile] = File(...)):
         raise HTTPException(status_code=400, detail="No files uploaded")
     
     results = []
+    
+    # Auto-clear existing context for new upload session to prevent stale data
+    vector_store.clear() 
+    
     for file in files:
         try:
             chunks = await ingestion_service.process_file(file)
@@ -69,7 +73,7 @@ import uuid
 import threading
 from app.services.council import CouncilService
 
-council_service = CouncilService()
+council_service = CouncilService(vector_store=vector_store)
 
 class CouncilRequest(BaseModel):
     query: str
@@ -109,6 +113,18 @@ def run_council_session(request: CouncilRequest):
     thread.start()
     
     return {"session_id": session_id, "status": "queued"}
+
+from sse_starlette.sse import EventSourceResponse
+
+@router.get("/council/stream")
+async def stream_council_session(query: str):
+    """
+    Server-Sent Events (SSE) endpoint for real-time council execution.
+    """
+    return EventSourceResponse(
+        council_service.run_session_stream(query),
+        media_type="text/event-stream"
+    )
 
 @router.get("/council/status/{session_id}")
 def get_council_status(session_id: str):
